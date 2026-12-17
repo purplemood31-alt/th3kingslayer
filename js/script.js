@@ -9,16 +9,16 @@ const CONFIG = {
   currency: 'USDT',
   minAmount: 1,
   maxAmount: 1000,
-  // YouTube live status. Use a key restricted to the YouTube Data API v3 AND to your site's HTTP referrer.
+ /* ----------  // YouTube live status. Use a key restricted to the YouTube Data API v3 AND to your site's HTTP referrer.
    //youtubeHandle: 'Th3kingslayer1000',
    //youtubeApiKey: 'bpsk-dcfh-fc11-49hb-7x4p',
   // pollMs: 300000,                       // 5 minutes (each check uses ~2 quota units)
   // Change this object to change the "Currently playing" section.
-  game: {
+  // game: {
     name: 'ARC RAIDERS',
     description: 'A third-person co-op extraction shooter: scavenge the surface, outsmart hostile machines and other raiders, and fight your way back home with the loot.',
     image: 'assets/game.jpg'
-  }
+  }---------- */
 };
 
 // Sample data, clearly labelled as such in the UI.
