@@ -3,15 +3,23 @@
    secrets or wallet credentials in this file.
    ========================================================= */
 const CONFIG = {
-  streamerName: 'STREAMER_NAME',
-  binanceLink: 'BINANCE_PAYMENT_LINK',   // your Binance Pay link
-  qrImage: '',                           // e.g. 'assets/binance-qr.png'
+  streamerName: 'Th3KingSlayer',
+  // Personal Binance Pay request link (external info link only, never verified by this site)
+  binanceLink: 'https://app.binance.com/uni-qr/request-to-pay?billOrderId=471695457703387136&billType=request_a_payment',
   currency: 'USDT',
   minAmount: 1,
-  maxAmount: 1000
+  maxAmount: 1000,
+  // YouTube live status. Use a key restricted to the YouTube Data API v3 AND to your site's HTTP referrer.
+  youtubeHandle: 'Th3kingslayer1000',
+  youtubeApiKey: 'YOUTUBE_API_KEY',
+  pollMs: 300000,                       // 5 minutes (each check uses ~2 quota units)
+  // Change this object to change the "Currently playing" section.
+  game: {
+    name: 'ARC RAIDERS',
+    description: 'A third-person co-op extraction shooter: scavenge the surface, outsmart hostile machines and other raiders, and fight your way back home with the loot.',
+    image: 'assets/game.jpg'
+  }
 };
-// A payment is "configured" only when the placeholder was replaced by a real https link.
-const isConfigured = /^https:\/\//.test(CONFIG.binanceLink);
 
 // Sample data, clearly labelled as such in the UI.
 const SAMPLE_SUPPORTERS = [
@@ -45,7 +53,7 @@ function renderSupporters() {
   $('supporters').innerHTML = SAMPLE_SUPPORTERS.map((s) => `
     <article class="card sup">
       <div class="sup-top"><strong>${esc(s.nick)}</strong><b>${s.amount} ${CONFIG.currency}</b></div>
-      <small>${s.date} · sample</small>
+      <small>${s.date} · DEMO DATA</small>
       ${s.msg ? `<p>"${esc(s.msg)}"</p>` : ''}
     </article>`).join('');
 }
@@ -103,18 +111,10 @@ let lastFocus = null;
 
 function openPayment() {
   lastFocus = document.activeElement;
-  const info = `Pay ${fmt(state.amount)} to ${CONFIG.streamerName} via Binance Pay | Reference: ${state.nick.trim()}`;
-  $('payInfo').textContent = info;
-  $('demoBanner').innerHTML = isConfigured
-    ? 'Complete the payment in Binance. Your donation counts only once the streamer verifies it.'
-    : '<i class="fa-solid fa-flask"></i> Demonstration: no payment provider is configured, so nothing here can receive money.';
-  const link = $('payLink');
-  link.hidden = !isConfigured;
-  if (isConfigured) link.href = CONFIG.binanceLink;
-  $('qrBox').innerHTML = CONFIG.qrImage
-    ? `<img src="${esc(CONFIG.qrImage)}" alt="Payment QR code">`
-    : '<div><i class="fa-solid fa-qrcode"></i><span>QR code placeholder</span></div>';
-  $('demoBtn').hidden = isConfigured; // the demo shortcut is never shown in a real setup
+  $('mNick').textContent = state.nick.trim();
+  $('mAmt').textContent = fmt(state.amount);
+  $('payInfo').textContent = CONFIG.binanceLink;
+  $('payLink').href = CONFIG.binanceLink;
   $('payModal').hidden = false;
   $('closeModal').focus();
 }
@@ -131,32 +131,78 @@ async function copyInfo() {
   setTimeout(() => { btn.innerHTML = '<i class="fa-regular fa-copy"></i> Copy'; }, 1800);
 }
 
-/* ---------- Thank-you (demo flow only) ---------- */
-function showThanks() {
-  closePayment();
-  $('thanksText').textContent = `Thanks ${state.nick.trim()}, this is how the thank-you screen will look for a ${fmt(state.amount)} donation.`;
-  $('thanks').hidden = false;
-  $('homeBtn').focus();
-  launchConfetti();
-}
-
-function hideThanks() {
-  $('thanks').hidden = true;
-  stopConfetti = true;
-  $('donationForm').reset();
-  Object.assign(state, { amount: 5, nick: '', msg: '' });
-  selectPreset(document.querySelector('[data-amount="5"]'));
-  $('msgCount').textContent = '0';
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
 function initModals() {
   $('closeModal').addEventListener('click', closePayment);
   $('copyBtn').addEventListener('click', copyInfo);
-  $('demoBtn').addEventListener('click', showThanks);
-  $('homeBtn').addEventListener('click', hideThanks);
   $('payModal').addEventListener('click', (e) => { if (e.target.id === 'payModal') closePayment(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('payModal').hidden) closePayment(); });
+}
+
+/* ---------- Current game ---------- */
+function renderGame() {
+  const g = CONFIG.game;
+  $('gameName').textContent = g.name;
+  $('gameDesc').textContent = g.description;
+  $('gameImg').src = g.image;
+  $('gameImg').alt = g.name + ' artwork';
+}
+
+/* ---------- Live status (official YouTube Data API v3) ---------- */
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } }
+};
+const yt = async (path) => {
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/${path}&key=${encodeURIComponent(CONFIG.youtubeApiKey)}`);
+  if (!r.ok) throw new Error('YouTube API ' + r.status);
+  return r.json();
+};
+
+function setStatus(mode, videoId, stale) {
+  const el = $('liveStatus');
+  el.className = 'live ' + (mode === 'live' ? 'on' : mode === 'offline' ? 'off' : 'unk');
+  const label = { live: 'LIVE', offline: 'OFFLINE', unk: 'STATUS UNAVAILABLE' }[mode];
+  $('liveText').textContent = label + (stale && mode !== 'unk' ? ' (last known)' : '');
+  const btn = $('watchLive');
+  btn.hidden = mode !== 'live';
+  if (mode === 'live' && videoId) btn.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(videoId);
+}
+
+async function checkLive() {
+  if (!/^AIza/.test(CONFIG.youtubeApiKey)) { setStatus('unk'); return; }   // not configured: never simulate
+  try {
+    let id = store.get('yt_channel_id');
+    if (!id) {
+      const c = await yt('channels?part=id&forHandle=' + encodeURIComponent(CONFIG.youtubeHandle));
+      id = c.items && c.items[0] && c.items[0].id;
+      if (!id) throw new Error('Channel not found');
+      store.set('yt_channel_id', id);
+    }
+    // Uploads playlist (1 quota unit) is far cheaper than search.list (100 units)
+    const list = await yt('playlistItems?part=contentDetails&maxResults=10&playlistId=UU' + id.slice(2));
+    const ids = list.items.map((i) => i.contentDetails.videoId).join(',');
+    const v = await yt('videos?part=snippet&id=' + ids);
+    const live = v.items.find((i) => i.snippet.liveBroadcastContent === 'live');
+    const mode = live ? 'live' : 'offline';
+    store.set('yt_last', JSON.stringify({ mode, id: live && live.id }));
+    setStatus(mode, live && live.id, false);
+  } catch (err) {
+    const last = JSON.parse(store.get('yt_last') || 'null');   // fall back to latest known status
+    last ? setStatus(last.mode, last.id, true) : setStatus('unk');
+  }
+}
+
+function initLive() {
+  const last = JSON.parse(store.get('yt_last') || 'null');
+  if (last) setStatus(last.mode, last.id, true);
+  checkLive();
+  setInterval(checkLive, CONFIG.pollMs);
+}
+
+function initToTop() {
+  const b = $('toTop');
+  addEventListener('scroll', () => { b.hidden = scrollY < 600; }, { passive: true });
+  b.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
 }
 
 /* ---------- Background particles ---------- */
@@ -179,24 +225,7 @@ function initParticles() {
   })();
 }
 
-/* ---------- Confetti ---------- */
-let stopConfetti = false;
-function launchConfetti() {
-  stopConfetti = false;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const c = $('confetti'), ctx = c.getContext('2d');
-  c.width = innerWidth; c.height = innerHeight;
-  const cols = ['#9b5cff', '#22d3ff', '#ffffff', '#ff5dcb'];
-  const bits = Array.from({ length: 140 }, () => ({ x: Math.random() * c.width, y: -Math.random() * c.height, s: Math.random() * 7 + 3, vy: Math.random() * 3 + 2, vx: (Math.random() - .5) * 2, col: cols[Math.floor(Math.random() * cols.length)] }));
-  (function frame() {
-    if (stopConfetti) return;
-    ctx.clearRect(0, 0, c.width, c.height);
-    bits.forEach((b) => { b.y += b.vy; b.x += b.vx; if (b.y > c.height) b.y = -10; ctx.fillStyle = b.col; ctx.fillRect(b.x, b.y, b.s, b.s * .6); });
-    requestAnimationFrame(frame);
-  })();
-}
-
 /* ---------- Init ---------- */
 document.addEventListener('DOMContentLoaded', () => {
-  initNav(); renderSupporters(); initForm(); initModals(); initParticles();
+  initNav(); renderSupporters(); renderGame(); initForm(); initModals(); initParticles(); initLive(); initToTop();
 });
